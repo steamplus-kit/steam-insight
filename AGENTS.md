@@ -37,6 +37,18 @@ Steam 游戏数据分析与时长跟踪客户端（Go + NSGo，Windows / macOS /
 17. **轮询间隔自适应**：按每个账号的状态算间隔，**不是**所有人一起按固定间隔打接口。
 18. **免打扰时段只跳过通知**，动态照常记录（不丢数据）；跨零点（如 23 → 8）要正确处理。
 19. **通知用 NSGo 的 `cx.ShowNotification`**（原生通知），不要自己弹窗。
+20. **★ 改平台专属文件后必须交叉编译**：`nsgo check` 只 vet 宿主机那个目标，
+    build tag 里的编译错误要到出包时才发现（2026-12-31 实测：macOS 的进程扫描器
+    用了 Go `syscall` 包里**并不存在**的 `KinfoProc` / `SysctlKinfoProc`，
+    只在 macOS 出包时炸）。
+    ```sh
+    GOOS=darwin GOARCH=arm64 go build ./...
+    GOOS=linux  GOARCH=arm64 go build ./...
+    ```
+    CI 里也有这一道（`cross-compile` job）。
+21. **★ 平台专属的测试不能写死路径**：Windows 下路径匹配不区分大小写，Linux 区分 ——
+    写死反斜杠的路径在 Linux 上永远不匹配（CI 踩过）。
+    路径一律用 `filepath.Join` 拼。
 
 ## 验证
 

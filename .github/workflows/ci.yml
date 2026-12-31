@@ -32,6 +32,32 @@ jobs:
       - name: 无头测试（解析 + 云端 API + 会话 + 界面）
         run: nsgo test ./...
 
+  cross-compile:
+    name: Cross-compile check (macOS / Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: go.sum
+      - name: 拉取依赖
+        run: go mod download
+      # ★ `nsgo check` 只 vet 宿主机那个目标 —— 平台专属文件（build tag）
+      #   的编译错误要到出包时才发现（2026-12-31 实测：macOS 的进程扫描器
+      #   用了 Go syscall 包里并不存在的 KinfoProc，只在 macOS 出包时炸）。
+      #   这里把各平台都编译一遍，问题在 PR 阶段就暴露。
+      - name: 交叉编译（macOS arm64/amd64、Linux arm64/amd64）
+        run: |
+          GOOS=darwin GOARCH=arm64 go build ./...
+          GOOS=darwin GOARCH=amd64 go build ./...
+          GOOS=linux  GOARCH=arm64 go build ./...
+          GOOS=linux  GOARCH=amd64  go build ./...
+      - name: 交叉编译（Windows arm64/amd64）
+        run: |
+          GOOS=windows GOARCH=arm64 go build ./...
+          GOOS=windows GOARCH=amd64  go build ./...
+
   build-windows:
     name: Build Windows x64
     runs-on: windows-latest

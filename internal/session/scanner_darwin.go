@@ -5,31 +5,38 @@ package session
 import (
 	"encoding/binary"
 	"strconv"
-	"strings"
 	"syscall"
 )
 
 // runningProcesses 返回当前运行中进程的可执行文件路径与环境变量。
 //
-// macOS 没有 /proc：进程表走 sysctl(KERN_PROC_ALL)，
-// 进程参数走 sysctl(KERN_PROCARGS2)。
+// macOS 没有 /proc：进程表走 sysctl(kern.proc.pids)，
+// 进程参数走 sysctl(kern.procargs2.<pid>)。
+//
+// ★ Go 的 syscall 包**没有**导出 KinfoProc / SysctlKinfoProc，
+//
+//	所以这里走公开的 syscall.Sysctl —— 它用 CTL_SYSCTL 魔法 sysctl
+//	让内核自己解析点号名字，kernels 侧认 "kern.proc.pids" 与
+//	"kern.procargs2.<pid>"。
 func runningProcesses() ([]processInfo, error) {
-	procs := make([]syscall.KinfoProc, 4096)
-	n, err := syscall.SysctlKinfoProc("kern.proc.all", procs)
+	raw, err := syscall.Sysctl("kern.proc.pids")
 	if err != nil {
 		return nil, err
 	}
-	procs = procs[:n]
-
-	var out []processInfo
-	for i := range procs {
-		pid := procs[i].Proc.P_pid
+	// kern.proc.pids 是一串 int32（小端）。
+	if len(raw) < 4 {
+		return nil, nil
+	}
+	count := len(raw) / 4
+	out := make([]processInfo, 0, count)
+	for i := 0; i < count; i++ {
+		pid := int32(binary.LittleEndian.Uint32([]byte(raw[i*4 : i*4+4])))
 		if pid <= 0 {
 			continue
 		}
 		buf, err := syscall.Sysctl("kern.procargs2." + strconv.Itoa(int(pid)))
 		if err != nil {
-			continue
+			continue // 进程可能刚退出
 		}
 		argv0, env, ok := parseProcArgs([]byte(buf))
 		if !ok || argv0 == "" {
@@ -38,50 +45,4 @@ func runningProcesses() ([]processInfo, error) {
 		out = append(out, processInfo{Path: argv0, Env: env})
 	}
 	return out, nil
-}
-
-// parseProcArgs 解析 KERN_PROCARGS2 的缓冲区。
-//
-// 布局：4 字节 int32 argc；随后是 argc 个以 NUL 结尾的参数串；
-// 再一个空串结束参数区；之后是环境变量（KEY=VALUE\0）。
-func parseProcArgs(buf []byte) (argv0 string, env map[string]string, ok bool) {
-	if len(buf) < 4 {
-		return "", nil, false
-	}
-	argc := int(int32(binary.LittleEndian.Uint32(buf[:4])))
-	if argc <= 0 {
-		return "", nil, false
-	}
-	parts := splitNUL(buf[4:])
-	if argc > len(parts) {
-		return "", nil, false
-	}
-	env = map[string]string{}
-	for _, kv := range parts[argc+1:] {
-		if kv == "" {
-			continue
-		}
-		k, v, found := strings.Cut(kv, "=")
-		if !found {
-			continue
-		}
-		env[k] = v
-	}
-	return parts[0], env, true
-}
-
-// splitNUL 按 NUL 切分并丢掉空段（末尾的空段是 argv 的结束标记）。
-func splitNUL(b []byte) []string {
-	var out []string
-	start := 0
-	for i := 0; i < len(b); i++ {
-		if b[i] != 0 {
-			continue
-		}
-		if i > start {
-			out = append(out, string(b[start:i]))
-		}
-		start = i + 1
-	}
-	return out
 }

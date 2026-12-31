@@ -163,23 +163,26 @@ func TestStoreOpenSessionsRoundTrip(t *testing.T) {
 }
 
 func TestInstallIndexMatchesOnlyInsideInstallDir(t *testing.T) {
+	// ★ 路径要用 filepath.Join 拼：Windows 下匹配不区分大小写，
+	//   Linux 下区分 —— 写死反斜杠的路径在 Linux 上永远不匹配（CI 踩过）。
 	lib := steam.Library{
-		Folders: []steam.LibraryFolder{{Path: `D:\Program\steam`}},
+		Folders: []steam.LibraryFolder{{Path: filepath.Join("srv", "steam")}},
 		Installed: map[uint32]steam.Manifest{
 			730: {AppID: 730, InstallDir: "Counter-Strike Global Offensive"},
 		},
 	}
 	ix := BuildIndex(&lib)
+	common := filepath.Join("srv", "steam", "steamapps", "common")
 
-	if id, ok := ix.Match(`D:\Program\steam\steamapps\common\Counter-Strike Global Offensive\game\cs2.exe`); !ok || id != 730 {
+	if id, ok := ix.Match(filepath.Join(common, "Counter-Strike Global Offensive", "game", "cs2.exe")); !ok || id != 730 {
 		t.Fatalf("应命中 730, got (%d,%v)", id, ok)
 	}
 	// 同前缀的兄弟目录不能命中。
-	if _, ok := ix.Match(`D:\Program\steam\steamapps\common\Counter-Strike Global Offensive Old\game\cs2.exe`); ok {
+	if _, ok := ix.Match(filepath.Join(common, "Counter-Strike Global Offensive Old", "game", "cs2.exe")); ok {
 		t.Fatal("兄弟目录不该命中")
 	}
 	// 库外的路径不该命中。
-	if _, ok := ix.Match(`C:\Windows\System32\cs2.exe`); ok {
+	if _, ok := ix.Match(filepath.Join("elsewhere", "cs2.exe")); ok {
 		t.Fatal("库外路径不该命中")
 	}
 	if _, ok := ix.Match(""); ok {

@@ -15,6 +15,7 @@ import type { EngineState } from './engine.ts';
 import type { ServerConfig } from './config.ts';
 import { loadConfig, mergeConfig } from './config.ts';
 import type { Settings } from './store.ts';
+import { publicSettings } from './store.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const publicDir = resolve(here, '..', 'public');
@@ -134,14 +135,27 @@ export async function startServer(cfg?: ServerConfig): Promise<StartedServer> {
         return;
       }
       if (path === '/api/settings' && req.method === 'POST') {
-        const body = (await readJson(req)) as Partial<Settings>;
+        const body = (await readJson(req)) as Partial<Settings> & { clearApiKey?: boolean };
         const cur = engine.store.loadSettings();
         const next: Settings = { ...cur, ...body };
+        // ★ API Key 不下发到浏览器，所以界面提交的空串**不是**「清空」而是「没改」。
+        //   真要清空要点「清除」按钮（clearApiKey）。
+        const typed = String(body.apiKey ?? '').trim();
+        if (typed) {
+          next.apiKey = typed;
+          next.apiKeyCleared = false;
+        } else if (body.clearApiKey) {
+          next.apiKey = '';
+          next.apiKeyCleared = true;
+        } else {
+          next.apiKey = cur.apiKey;
+          next.apiKeyCleared = cur.apiKeyCleared;
+        }
         engine.store.saveSettings(next);
-        engine.applyConfig(mergeConfig({ ...engine.config, steamRoot: next.steamRoot, apiKey: next.apiKey }, engine.store));
+        engine.applyConfig(mergeConfig({ ...engine.config, steamRoot: next.steamRoot }, engine.store));
         await engine.refreshLocal();
         await engine.refreshCloud();
-        json(res, 200, { ok: true, settings: next });
+        json(res, 200, { ok: true, settings: publicSettings(next) });
         return;
       }
       if (path === '/api/friends' && req.method === 'POST') {

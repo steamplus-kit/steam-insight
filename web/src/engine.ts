@@ -30,8 +30,8 @@ import type { InstallIndex } from './steam/process.ts';
 import { buildInstallIndex, detectRunningGames, scanProcesses } from './steam/process.ts';
 import type { OwnedGame } from './steamapi/client.ts';
 import { SteamApi } from './steamapi/client.ts';
-import type { TrackedFriend } from './store.ts';
-import { Store } from './store.ts';
+import type { TrackedFriend, PublicSettings } from './store.ts';
+import { Store, publicSettings } from './store.ts';
 
 /** 引擎对外暴露的状态快照。 */
 export interface EngineState {
@@ -42,6 +42,8 @@ export interface EngineState {
   cloud: OwnedGame[];
   cloudError: string | null;
   sessions: Session[];
+  /** settings 是给界面看的设置（**不含 API Key**）。 */
+  settings: PublicSettings;
   friends: TrackedFriend[];
   friendStates: Record<string, FriendSnapshot>;
   events: FriendEvent[];
@@ -153,7 +155,7 @@ export class Engine extends EventEmitter {
     this.cfg = cfg;
     this.store = new Store(cfg.dataDir);
     this.restore();
-    this.api = cfg.apiKey ? new SteamApi({ apiKey: cfg.apiKey }) : null;
+    this.api = this.buildApi();
   }
 
   /** 当前配置。 */
@@ -163,11 +165,28 @@ export class Engine extends EventEmitter {
 
   /** 启动：读本机数据 + 起轮询循环。 */
   async start(): Promise<void> {
-    this.api = this.cfg.apiKey ? new SteamApi({ apiKey: this.cfg.apiKey }) : null;
+    this.api = this.buildApi();
     await this.refreshLocal();
     void this.refreshCloud();
     this.startTimers();
     this.emit('update');
+  }
+
+  /**
+   * 合成的 API Key：设置里填的优先，其次环境变量里的。
+   *
+   * ★ 用户明确点过「清除」就两个都不用。
+   */
+  effectiveApiKey(): string {
+    const s = this.store.loadSettings();
+    if (s.apiKeyCleared) return '';
+    return s.apiKey.trim() || this.cfg.apiKey.trim();
+  }
+
+  /** 按当前配置造一个 API 客户端（没有 Key 就返回 null）。 */
+  private buildApi(): SteamApi | null {
+    const key = this.effectiveApiKey();
+    return key ? new SteamApi({ apiKey: key }) : null;
   }
 
   /** 停掉循环。 */
@@ -395,6 +414,7 @@ export class Engine extends EventEmitter {
       cloud: this.cloud,
       cloudError: this.cloudError,
       sessions: this.sessions,
+      settings: publicSettings(this.store.loadSettings(), this.effectiveApiKey()),
       friends: this.friends,
       friendStates: this.friendStates,
       events: this.events,

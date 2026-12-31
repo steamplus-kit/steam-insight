@@ -873,7 +873,7 @@ function viewSettings(d) {
 
   const root = el('input', { type: 'text', value: s.steamRoot || '', placeholder: '留空 = 自动探测' });
   const account = el('input', { type: 'text', value: s.accountId64 || '', placeholder: '留空 = 本机最近使用的账号' });
-  const apiKey = el('input', { type: 'password', value: s.apiKey || '', placeholder: '在 steamcommunity.com/dev/apikey 申请' });
+  const apiKey = el('input', { type: 'password', value: '', placeholder: s.apiKeySet ? '已配置 —— 留空表示不改' : '在 steamcommunity.com/dev/apikey 申请' });
   const poll = el('input', { type: 'number', value: String(s.pollSeconds ?? 10), min: '5', max: '300' });
   const friendPoll = el('input', { type: 'number', value: String(s.friendPollSeconds ?? 60), min: '30', max: '1800' });
   const minMin = el('input', { type: 'number', value: String(s.minSessionMinutes ?? 1), min: '0', max: '60' });
@@ -893,18 +893,19 @@ function viewSettings(d) {
       label,
     );
 
-  const save = async () => {
+  const save = async (extra) => {
     try {
       await api('/api/settings', {
         method: 'POST',
         body: {
           steamRoot: root.value,
           accountId64: account.value,
-          apiKey: apiKey.value,
           pollSeconds: Number(poll.value),
           friendPollSeconds: Number(friendPoll.value),
           minSessionMinutes: Number(minMin.value),
           timeZone: tz.value,
+          // ★ Key 只在用户真的填了新的、或点了「清除」时才带上去。
+          ...(extra || {}),
         },
       });
       toast('已保存', 'ok');
@@ -928,8 +929,35 @@ function viewSettings(d) {
     card(
       'Steam Web API',
       null,
-      el('div', { class: 'field' }, el('label', { text: 'API Key（只存本机）' }), apiKey),
-      el('p', { class: 'hint', text: 'Key 只写进本机数据目录，权限收紧到仅本人可读写；不会上传到任何地方。' }),
+      el('div', { class: 'field' },
+        el('label', { text: 'API Key（只存本机）' }),
+        apiKey,
+        el('div', { class: 'field__hint' },
+          s.apiKeySet ? '已配置 ✓（Key 不下发到浏览器，界面只知道配没配）' : '还没配置：填一个 Key 点「保存新 Key」，或用环境变量 STEAM_API_KEY。'),
+      ),
+      el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+        el('button', {
+          class: 'btn btn--primary',
+          onclick: () => {
+            const v = apiKey.value.trim();
+            if (!v) {
+              toast('先填一个 Key', 'err');
+              return;
+            }
+            save({ apiKey: v });
+          },
+        }, icon('key', 14), '保存新 Key'),
+        s.apiKeySet
+          ? el('button', {
+              class: 'btn btn--danger',
+              onclick: () => {
+                if (!confirm('清除本机保存的 API Key？')) return;
+                save({ clearApiKey: true });
+              },
+            }, icon('trash', 14), '清除')
+          : null,
+      ),
+      el('p', { class: 'hint', style: 'margin-top:10px', text: 'Key 只写进本机数据目录（权限 0600），不会上传到任何地方。' }),
       d.cloudError ? el('p', { class: 'hint', style: 'color:var(--err)', text: `云端：${d.cloudError}` }) : null,
     ),
   );

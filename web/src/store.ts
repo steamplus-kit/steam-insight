@@ -24,7 +24,10 @@ export interface TrackedFriend {
 export interface Settings {
   steamRoot: string;
   accountId64: string;
+  /** apiKey 是界面里填的 Key（可能为空 —— 那时用环境变量里的）。 */
   apiKey: string;
+  /** apiKeyCleared 表示用户明确清掉了 Key（这时连环境变量里的也不用）。 */
+  apiKeyCleared: boolean;
   theme: 'dark' | 'light';
   pollSeconds: number;
   minSessionMinutes: number;
@@ -39,10 +42,31 @@ export interface Settings {
   timeZone: string;
 }
 
+/**
+ * 给界面看的设置：**不含 API Key**。
+ *
+ * ★ Key 绝不下发到浏览器 —— 界面只需要知道「配没配」。
+ */
+export interface PublicSettings extends Omit<Settings, 'apiKey'> {
+  /** apiKeySet 表示是否已配置 API Key。 */
+  apiKeySet: boolean;
+}
+
+/** 把设置转成可以安全下发的形状。
+ *
+ * effectiveKey 是**实际生效**的 Key（设置里填的或环境变量里的）——
+ * 只有它才能说明「配没配」，只看设置文件会漏掉环境变量那一份。
+ */
+export function publicSettings(s: Settings, effectiveKey = ''): PublicSettings {
+  const { apiKey, ...rest } = s;
+  return { ...rest, apiKeySet: (effectiveKey || apiKey).trim() !== '' };
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   steamRoot: '',
   accountId64: '',
   apiKey: '',
+  apiKeyCleared: false,
   theme: 'dark',
   pollSeconds: 10,
   minSessionMinutes: 1,

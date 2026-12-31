@@ -91,13 +91,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, dataDir?: strin
   };
 }
 
-/** 从设置文件里补上环境变量没有的值。 */
+/** 从设置文件里补上环境变量没有的值。
+ *
+ * ★ **不碰 API Key** —— Key 的合成规则在引擎里（设置里填的 → 环境变量里的），
+ *   这里混一次就会在保存设置时把环境变量的那份丢掉。
+ */
 export function mergeConfig(cfg: ServerConfig, store: Store): ServerConfig {
   const s = store.loadSettings();
   return {
     ...cfg,
     steamRoot: cfg.steamRoot || s.steamRoot,
-    apiKey: cfg.apiKey || s.apiKey,
     pollSeconds: s.pollSeconds || cfg.pollSeconds,
     friendPollSeconds: s.friendPollSeconds || cfg.friendPollSeconds,
     friendMonitor: s.friendMonitor || cfg.friendMonitor,

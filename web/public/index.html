@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Steam 时长洞察</title>
+    <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <!-- 极光背景：两层缓慢流动的渐变 -->
+    <div class="aurora" aria-hidden="true">
+      <div class="aurora__blob aurora__blob--a"></div>
+      <div class="aurora__blob aurora__blob--b"></div>
+      <div class="aurora__blob aurora__blob--c"></div>
+      <div class="aurora__grid"></div>
+    </div>
+
+    <div class="shell">
+      <!-- 左侧导航 -->
+      <aside class="rail" id="rail">
+        <div class="rail__brand">
+          <span class="rail__logo" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="34" height="34">
+              <rect x="6" y="34" width="9" height="20" rx="2" fill="#66c0f4" />
+              <rect x="19" y="22" width="9" height="32" rx="2" fill="#8f7bff" />
+              <rect x="32" y="28" width="9" height="26" rx="2" fill="#6fcf7f" />
+              <rect x="45" y="12" width="9" height="42" rx="2" fill="#ffd45e" />
+            </svg>
+          </span>
+          <span class="rail__title">
+            <b>Steam 时长洞察</b>
+            <small id="rail-sub">本机数据 · 不上传</small>
+          </span>
+        </div>
+
+        <nav class="rail__nav" id="nav" aria-label="主导航"></nav>
+
+        <div class="rail__foot" id="rail-foot"></div>
+      </aside>
+
+      <!-- 右侧主体 -->
+      <div class="main">
+        <header class="topbar">
+          <div class="topbar__title">
+            <h1 id="view-title">概览</h1>
+            <p id="view-sub">正在连接…</p>
+          </div>
+          <div class="topbar__pills" id="pills"></div>
+          <div class="topbar__actions">
+            <button class="btn btn--ghost" id="btn-theme" title="切换主题" aria-label="切换主题">
+              <span class="ico" data-icon="sun"></span>
+            </button>
+            <button class="btn btn--ghost" id="btn-refresh" title="重新读取" aria-label="重新读取">
+              <span class="ico" data-icon="refresh"></span>
+            </button>
+            <span class="live" id="live"><i></i><span>实时</span></span>
+          </div>
+        </header>
+
+        <main class="view" id="view" tabindex="-1"></main>
+      </div>
+    </div>
+
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+
+    <div class="boot" id="boot">
+      <div class="boot__ring"></div>
+      <p>正在读取本机 Steam 数据…</p>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

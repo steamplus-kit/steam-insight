@@ -8,3 +8,8 @@ dist/
 
 # 本机私密的 Steam Web API Key（只用于真机验证，绝不入库）
 .local/
+
+# Web 端（Node）
+web/node_modules/
+web/data/
+web/dist/

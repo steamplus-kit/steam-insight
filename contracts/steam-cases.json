@@ -1,0 +1,92 @@
+{
+  "$comment": "跨语言共享的 Steam 解析向量。Go（internal/steam）与 TypeScript（web/src/steam）两侧都要跑这份向量 —— 口径改了一边没改另一边，门禁立刻变红。",
+  "vdfParse": [
+    {
+      "name": "nested-and-escapes",
+      "input": "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\Program\\\\steam\"\n\t\t\"apps\"\n\t\t{\n\t\t\t\"730\"\t\t\"58369791393\"\n\t\t\t\"220\"\t\t\"134\"\n\t\t}\n\t}\n}\n",
+      "expect": {
+        "topLevelKeys": ["libraryfolders"],
+        "path": "libraryfolders/0/path",
+        "value": "D:\\Program\\steam",
+        "childCount": { "libraryfolders/0/apps": 2 },
+        "leafValue": { "libraryfolders/0/apps/730": "58369791393" }
+      }
+    },
+    {
+      "name": "bom-and-control-escapes",
+      "input": "\uFEFF\"k\"\n{\n\t\"note\" \"a\\nb\\t\\\"c\\\"\"\n}\n",
+      "expect": {
+        "topLevelKeys": ["k"],
+        "path": "k/note",
+        "value": "a\nb\t\"c\"",
+        "childCount": { "k": 1 },
+        "leafValue": {}
+      }
+    },
+    {
+      "name": "duplicate-keys-are-kept",
+      "input": "\"apps\"\n{\n\t\"1\"\n\t{\n\t\t\"a\" \"x\"\n\t}\n\t\"1\"\n\t{\n\t\t\"b\" \"y\"\n\t}\n}\n",
+      "expect": {
+        "topLevelKeys": ["apps"],
+        "path": "apps/1/a",
+        "value": "x",
+        "childCount": { "apps": 2 },
+        "leafValue": { "apps/1[2]/b": "y" }
+      }
+    }
+  ],
+  "libraryFolders": [
+    {
+      "name": "two-folders",
+      "input": "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\Program\\\\steam\"\n\t\t\"apps\"\n\t\t{\n\t\t\t\"730\"\t\t\"1\"\n\t\t\t\"228980\"\t\t\"2\"\n\t\t}\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"E:\\\\SteamLibrary\"\n\t\t\"apps\"\n\t\t{\n\t\t\t\"440\"\t\t\"3\"\n\t\t}\n\t}\n}\n",
+      "expect": {
+        "folders": [
+          { "path": "D:\\Program\\steam", "apps": [730, 228980] },
+          { "path": "E:\\SteamLibrary", "apps": [440] }
+        ]
+      }
+    }
+  ],
+  "loginUsers": [
+    {
+      "name": "one-user",
+      "input": "\"users\"\n{\n\t\"76561198142011559\"\n\t{\n\t\t\"AccountName\"\t\t\"hshowq\"\n\t\t\"PersonaName\"\t\t\"雅俊柒汐\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t}\n}\n",
+      "expect": {
+        "users": [
+          {
+            "steamId64": "76561198142011559",
+            "accountName": "hshowq",
+            "personaName": "雅俊柒汐",
+            "mostRecent": true,
+            "accountId32": "181745831"
+          }
+        ]
+      }
+    }
+  ],
+  "localConfig": [
+    {
+      "name": "known-and-unknown-playtime",
+      "input": "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"220\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LastPlayed\"\t\t\"1498446936\"\n\t\t\t\t\t\t\"Playtime\"\t\t\"134\"\n\t\t\t\t\t}\n\t\t\t\t\t\"300\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LastPlayed\"\t\t\"1498446899\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n",
+      "expect": {
+        "apps": {
+          "220": { "playtimeMinutes": 134, "lastPlayedUnix": 1498446936 },
+          "300": { "playtimeMinutes": null, "lastPlayedUnix": 1498446899 }
+        }
+      }
+    }
+  ],
+  "appManifest": [
+    {
+      "name": "installed-game",
+      "input": "\"AppState\"\n{\n\t\"appid\"\t\t\"730\"\n\t\"name\"\t\t\"Counter-Strike 2\"\n\t\"installdir\"\t\t\"Counter-Strike Global Offensive\"\n\t\"StateFlags\"\t\t\"1542\"\n\t\"SizeOnDisk\"\t\t\"58369791393\"\n\t\"LastPlayed\"\t\t\"1759397618\"\n}\n",
+      "expect": {
+        "appId": 730,
+        "name": "Counter-Strike 2",
+        "installDir": "Counter-Strike Global Offensive",
+        "sizeOnDisk": 58369791393,
+        "lastPlayedUnix": 1759397618
+      }
+    }
+  ]
+}

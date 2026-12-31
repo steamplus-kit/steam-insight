@@ -54,6 +54,16 @@ Steam 游戏数据分析与时长跟踪客户端（Go + NSGo，Windows / macOS /
     一律由引擎线程整理成**快照**（`state.friendConfig`）再交给后台；
     跨 goroutine 共享的状态一律用互斥量保护（`state.withTracker`）。
     资源取数跑在后台 goroutine 里，要写 Signal 必须走 `cx.Post`。
+23. **★ Web 端（`web/`）与桌面端共用一份解析向量**：`contracts/steam-cases.json`
+    是两侧的共同事实来源（Go 的 `internal/steam/contract_test.go` 与
+    TS 的 `web/test/contract.test.ts` 都读它）。
+    ★ **改了解析口径必须同时改两侧**，否则门禁立刻变红 —— 这就是两份实现防漂移的唯一手段。
+24. **Web 端零运行时依赖**（前端与后端都不引第三方包）；TypeScript 由 Node 的类型擦除直接跑
+    （无构建步骤），所以只能用「可擦除语法」（不能有 enum / 命名空间 / 参数属性）。
+25. **Web 端默认只监听 127.0.0.1**；对外监听（`HOST=0.0.0.0`）时**令牌是强制的** ——
+    没配就自动生成并打印，绝不裸奔。
+26. **Web 端的 API Key 存本机数据目录**（权限 0600），不进仓库、不上日志；
+    容器部署时用 `STEAM_API_KEY` 环境变量更省事。
 
 ## 验证
 

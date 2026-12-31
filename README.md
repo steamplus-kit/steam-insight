@@ -27,6 +27,7 @@ Steam 客户端丢弃了会话级历史，但那些数据本机还留着。这�
 | 跑法 | `nsgo build -target …` 出安装包 | `npm run dev` 起服务；或 Docker 镜像 |
 | 数据 | 应用数据目录 | `data/`（JSONL + JSON） |
 | 解析口径 | **同一份共享向量保证一致** | ← |
+| API Key | 系统钥匙串 | 不下发到浏览器（界面只知道配没配） |
 
 ★ 两侧的解析实现是两份代码，但**共用一份测试向量**
 （`contracts/steam-cases.json`）：改了 Go 那边忘了改这边，门禁立刻变红。

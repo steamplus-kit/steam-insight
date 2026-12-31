@@ -116,6 +116,10 @@ type State struct {
 	FriendEvents *core.Resource[[]friends.Event]
 	// FriendTick 在好友状态变化时递增。
 	FriendTick *core.Signal[uint64]
+	// LibraryTick 在本机库加载完时递增（用来触发配置快照刷新）。
+	LibraryTick *core.Signal[uint64]
+	// CloudTick 在云端时长加载完时递增。
+	CloudTick *core.Signal[uint64]
 
 	// store 是会话日志的落盘位置。
 	store *session.Store
@@ -138,12 +142,39 @@ type State struct {
 	nextPoll map[string]time.Time
 	// friendCancel 停掉好友监控循环用。
 	friendCancel context.CancelFunc
+	// friendCfg 是好友轮询的配置快照（后台 goroutine 读）。
+	friendCfg friendConfig
+	// cloudNames 是云端游戏名表（appid → 名字）。
+	cloudNames map[uint32]string
+	// activeID 是本机最近使用的账号（后台 goroutine 读）。
+	activeID string
 }
 
 // pollConfig 是后台轮询需要的配置快照。
 type pollConfig struct {
 	apiKey  string
 	steamID string
+}
+
+// friendConfig 是好友轮询在后台 goroutine 里需要的**全部**输入。
+//
+// ★ 后台 goroutine 不能读 Signal / Resource（NSGo 的响应式图只属于引擎 goroutine，
+//
+//	dev 与 test 构建会直接 panic）。所以引擎线程把要用的东西整理成一份快照，
+//	后台只读这份快照。
+type friendConfig struct {
+	// enabled 是是否监控好友动态。
+	enabled bool
+	// apiKey 是 Steam Web API Key。
+	apiKey string
+	// steamID 是要查询的账号。
+	steamID string
+	// base 是轮询的基础间隔。
+	base time.Duration
+	// tracked 是被监控的账号。
+	tracked []friends.Friend
+	// names 是云端游戏名表（appid → name）。
+	names map[uint32]string
 }
 
 // New 在 root scope 上创建状态并启动资源加载。
@@ -157,6 +188,8 @@ func New(cx *core.Scope) *State {
 	s.RefreshTick = core.NewSignal(cx, uint64(0))
 	s.CurrentTick = core.NewSignal(cx, uint64(0))
 	s.FriendTick = core.NewSignal(cx, uint64(0))
+	s.LibraryTick = core.NewSignal(cx, uint64(0))
+	s.CloudTick = core.NewSignal(cx, uint64(0))
 
 	// 钥匙串读取是异步的（要等系统），放后台。
 	if v, ok, err := cx.Secrets().Get(SecretAPIKey); err == nil && ok {
@@ -199,6 +232,14 @@ func New(cx *core.Scope) *State {
 				return lib, err
 			}
 			s.setIndex(session.BuildIndex(&lib))
+			s.setActiveSteamID(lib.Active.SteamID64)
+			// ★ 资源取数跑在后台 goroutine 里：Signal 只能在引擎 goroutine 上写，
+			//   所以用 cx.Post 绕回去（互斥量保护的状态可以在这里直接写）。
+			cx.Post(func() {
+				if !cx.Disposed() {
+					s.LibraryTick.Update(func(n uint64) uint64 { return n + 1 })
+				}
+			})
 			return lib, nil
 		})
 
@@ -215,7 +256,23 @@ func New(cx *core.Scope) *State {
 			return cloudSource{SteamID: s.activeSteamID(), Key: key}, true
 		},
 		func(ctx context.Context, src cloudSource, _ core.ResourceInfo) ([]steamapi.OwnedGame, error) {
-			return steamapi.New(src.Key).OwnedGames(ctx, src.SteamID)
+			games, err := steamapi.New(src.Key).OwnedGames(ctx, src.SteamID)
+			if err != nil {
+				return games, err
+			}
+			names := make(map[uint32]string, len(games))
+			for _, g := range games {
+				if g.AppID != 0 && g.Name != "" {
+					names[g.AppID] = g.Name
+				}
+			}
+			s.setCloudNames(names)
+			cx.Post(func() {
+				if !cx.Disposed() {
+					s.CloudTick.Update(func(n uint64) uint64 { return n + 1 })
+				}
+			})
+			return games, nil
 		})
 
 	s.Sessions = core.NewResource(cx,
@@ -235,6 +292,11 @@ func New(cx *core.Scope) *State {
 		})
 
 	s.initFriends(cx)
+
+	// 库与云端数据到位后刷新配置快照（Watch 回调在引擎 goroutine 上跑）。
+	core.Watch(cx, s.LibraryTick.Get, func(uint64) { s.syncFriendConfig() })
+	core.Watch(cx, s.CloudTick.Get, func(uint64) { s.syncFriendConfig() })
+	s.syncFriendConfig()
 
 	return s
 }
@@ -257,6 +319,104 @@ func (s *State) setNextPollAt(steamID string, at time.Time) {
 	s.mu.Lock()
 	s.nextPoll[steamID] = at
 	s.mu.Unlock()
+}
+
+// setActiveSteamID 记下本机最近使用的账号（后台 goroutine 读）。
+func (s *State) setActiveSteamID(id string) {
+	s.mu.Lock()
+	s.activeID = id
+	s.mu.Unlock()
+}
+
+// getActiveSteamID 读本机最近使用的账号。
+func (s *State) getActiveSteamID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.activeID
+}
+
+// setCloudNames 记下云端游戏名表（云端资源加载完后调用）。
+func (s *State) setCloudNames(names map[uint32]string) {
+	s.mu.Lock()
+	s.cloudNames = names
+	s.mu.Unlock()
+}
+
+// getCloudNames 读云端游戏名表（副本）。
+func (s *State) getCloudNames() map[uint32]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[uint32]string, len(s.cloudNames))
+	for k, v := range s.cloudNames {
+		out[k] = v
+	}
+	return out
+}
+
+// withTracker 在锁里操作好友状态机。
+//
+// ★ 状态机同时被后台轮询 goroutine 与资源加载 goroutine 碰到 —— 必须加锁。
+func (s *State) withTracker(fn func(*friends.Tracker)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn(s.friendTracker)
+}
+
+// syncFriendConfig 把好友轮询需要的输入整理成一份快照。
+//
+// ★ **必须在引擎 goroutine 上调用**：它要读 Signal 与 Resource
+//
+//	（后台 goroutine 读那些会 panic）。
+func (s *State) syncFriendConfig() {
+	cfg := s.Settings.Get()
+	key := strings.TrimSpace(s.APIKey.Get())
+	steamID := strings.TrimSpace(cfg.AccountID64)
+	if steamID == "" {
+		steamID = s.getActiveSteamID()
+	}
+	base := time.Duration(cfg.FriendPollSeconds) * time.Second
+	if base < 30*time.Second {
+		base = 30 * time.Second
+	}
+
+	var tracked []friends.Friend
+	if list, ok := s.FriendList.Get(); ok && s.FriendList.Err() == nil {
+		for _, f := range list {
+			if f.Tracked {
+				tracked = append(tracked, f)
+			}
+		}
+	}
+
+	s.mu.Lock()
+	s.friendCfg = friendConfig{
+		enabled: cfg.FriendMonitor,
+		apiKey:  key,
+		steamID: steamID,
+		base:    base,
+		tracked: tracked,
+		names:   s.getCloudNamesLocked(),
+	}
+	s.mu.Unlock()
+}
+
+// getCloudNamesLocked 是 getCloudNames 的加锁版本（调用方已持锁）。
+func (s *State) getCloudNamesLocked() map[uint32]string {
+	out := make(map[uint32]string, len(s.cloudNames))
+	for k, v := range s.cloudNames {
+		out[k] = v
+	}
+	return out
+}
+
+// getFriendConfig 读好友轮询的配置快照（副本）。
+func (s *State) getFriendConfig() friendConfig {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg := s.friendCfg
+	cfg.tracked = append([]friends.Friend(nil), s.friendCfg.tracked...)
+	cfg.names = s.getCloudNamesLocked()
+	return cfg
 }
 
 // currentGames 返回当前正在运行的游戏（副本）。
@@ -320,6 +480,8 @@ func (s *State) SaveSettings(cfg Settings) error {
 	if err := s.Settings.Set(cfg); err != nil {
 		return err
 	}
+	s.setPollConfig(s.APIKey.Get(), s.activeSteamID())
+	s.syncFriendConfig()
 	return nil
 }
 
@@ -331,12 +493,16 @@ func (s *State) SaveAPIKey(key string) error {
 			return err
 		}
 		s.APIKey.Set("")
+		s.setPollConfig("", s.activeSteamID())
+		s.syncFriendConfig()
 		return nil
 	}
 	if err := s.Cx.Secrets().Set(SecretAPIKey, key); err != nil {
 		return err
 	}
 	s.APIKey.Set(key)
+	s.setPollConfig(key, s.activeSteamID())
+	s.syncFriendConfig()
 	return nil
 }
 

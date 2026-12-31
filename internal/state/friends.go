@@ -42,19 +42,21 @@ func (s *State) initFriends(cx *core.Scope) {
 
 // friendSnapshots 返回每个被监控账号的当前状态。
 func (s *State) friendSnapshots() []friends.Snapshot {
-	states := s.friendTracker.States()
-	out := make([]friends.Snapshot, 0, len(states))
-	for id, st := range states {
-		out = append(out, friends.Snapshot{
-			SteamID64:   id,
-			PersonaName: st.PersonaName,
-			AvatarURL:   st.AvatarURL,
-			Online:      st.Online,
-			GameID:      st.Game,
-			GameName:    s.friendTracker.Name(st.Game),
-			LastLogoff:  st.LastLogoff,
-		})
-	}
+	var out []friends.Snapshot
+	s.withTracker(func(tr *friends.Tracker) {
+		states := tr.States()
+		for id, st := range states {
+			out = append(out, friends.Snapshot{
+				SteamID64:   id,
+				PersonaName: st.PersonaName,
+				AvatarURL:   st.AvatarURL,
+				Online:      st.Online,
+				GameID:      st.Game,
+				GameName:    tr.Name(st.Game),
+				LastLogoff:  st.LastLogoff,
+			})
+		}
+	})
 	return out
 }
 
@@ -100,39 +102,48 @@ func (s *State) friendLoop(ctx context.Context, cx *core.Scope, base time.Durati
 }
 
 // pollFriends 查一轮该查的好友，产出动态并推送。
+//
+// ★ 这一整个函数跑在**后台 goroutine** 里：不能读 Signal / Resource，
+//
+//	所以只读引擎线程整理好的快照（getFriendConfig）。
 func (s *State) pollFriends(ctx context.Context, cx *core.Scope, base time.Duration) {
-	if !s.Settings.Get().FriendMonitor {
+	cfg := s.getFriendConfig()
+	if !cfg.enabled {
 		return
 	}
-	list, ok := s.FriendList.Get()
-	if !ok || s.FriendList.Err() != nil {
+	if strings.TrimSpace(cfg.apiKey) == "" {
 		return
 	}
-	key := s.APIKey.Get()
-	if strings.TrimSpace(key) == "" {
+	if len(cfg.tracked) == 0 {
 		return
 	}
 
 	now := time.Now().UTC()
-	due := s.dueFriends(now, list)
+	due := s.dueFriends(now, cfg.tracked)
 	if len(due) == 0 {
 		return
 	}
 
-	poller := friends.NewPoller(s.apiClient(key), s.friendTracker, s.gameNames())
-	events, err := poller.Poll(ctx, now, due)
+	poller := friends.NewPoller(s.apiClient(cfg.apiKey), s.friendTracker, cfg.names)
+
+	// ── 网络请求：不持锁 ──
+	snapshots, err := poller.Query(ctx, due)
 	if err != nil {
 		return // 网络失败 ≠ 没有动态；不推、不改状态
 	}
 
+	// ── 状态机推演：持锁（状态机还被资源 goroutine 读）──
+	var events []friends.Event
+	s.withTracker(func(tr *friends.Tracker) { events = tr.Observe(now, snapshots) })
+
 	// 每个被查的账号安排下次查询的时刻。
-	s.scheduleNext(now, due, base)
+	s.scheduleNext(now, due, base, snapshots)
 
 	if len(events) == 0 {
 		return
 	}
 	_ = s.friendStore.AppendEvents(events)
-	_ = s.friendStore.SaveStates(s.friendTracker.States())
+	_ = s.friendStore.SaveStates(s.friendTrackerStates())
 
 	cx.Post(func() {
 		if cx.Disposed() {
@@ -142,6 +153,13 @@ func (s *State) pollFriends(ctx context.Context, cx *core.Scope, base time.Durat
 		s.RefreshTick.Update(func(n uint64) uint64 { return n + 1 })
 		s.pushFriendEvents(events)
 	})
+}
+
+// friendTrackerStates 读状态机快照（加锁）。
+func (s *State) friendTrackerStates() map[string]*friends.TrackerState {
+	var out map[string]*friends.TrackerState
+	s.withTracker(func(tr *friends.Tracker) { out = tr.States() })
+	return out
 }
 
 // dueFriends 挑出这一轮该查的账号。
@@ -165,17 +183,15 @@ func (s *State) dueFriends(now time.Time, list []friends.Friend) []friends.Frien
 }
 
 // scheduleNext 给刚查过的账号安排下次查询的时刻。
-func (s *State) scheduleNext(now time.Time, due []friends.Friend, base time.Duration) {
+//
+// ★ 间隔按**这一轮观测到的状态**算（而不是去读状态机 —— 那是加锁的东西）。
+func (s *State) scheduleNext(now time.Time, due []friends.Friend, base time.Duration, snapshots []friends.Snapshot) {
+	byID := make(map[string]friends.Snapshot, len(snapshots))
+	for _, sn := range snapshots {
+		byID[sn.SteamID64] = sn
+	}
 	for _, f := range due {
-		snap := friends.Snapshot{}
-		if st := s.friendTracker.State(f.SteamID64); st != nil {
-			snap = friends.Snapshot{
-				SteamID64:  f.SteamID64,
-				Online:     st.Online,
-				GameID:     st.Game,
-				LastLogoff: st.LastLogoff,
-			}
-		}
+		snap := byID[f.SteamID64]
 		interval := friends.ClampInterval(friends.PollInterval(snap, now))
 		if interval < base {
 			interval = base

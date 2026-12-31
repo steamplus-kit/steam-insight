@@ -27,10 +27,12 @@ func NewPoller(client *steamapi.Client, tracker *Tracker, names map[uint32]strin
 	return &Poller{client: client, tracker: tracker, names: names}
 }
 
-// Poll 轮询一轮，返回这一轮产生的动态。
+// Query 批量查好友状态（**只发网络请求**，不碰状态机）。
 //
-// 只查被监控的账号；没监控的账号一次请求都不发。
-func (p *Poller) Poll(ctx context.Context, now time.Time, list []Friend) ([]Event, error) {
+// ★ 拆成两步是为了让调用方能在「不持锁」的情况下发网络请求，
+//
+//	只在推演状态机时持锁（状态机同时被轮询 goroutine 与资源 goroutine 碰到）。
+func (p *Poller) Query(ctx context.Context, list []Friend) ([]Snapshot, error) {
 	ids := make([]string, 0, len(list))
 	for _, f := range list {
 		if f.Tracked && strings.TrimSpace(f.SteamID64) != "" {
@@ -59,7 +61,23 @@ func (p *Poller) Poll(ctx context.Context, now time.Time, list []Friend) ([]Even
 		}
 		snapshots = append(snapshots, snap)
 	}
-	return p.tracker.Observe(now, snapshots), nil
+	return snapshots, nil
+}
+
+// Observe 把观测喂进状态机（**只碰状态机**，不发网络请求）。
+func (p *Poller) Observe(now time.Time, snapshots []Snapshot) []Event {
+	return p.tracker.Observe(now, snapshots)
+}
+
+// Poll 轮询一轮，返回这一轮产生的动态（网络 + 状态机一步到位）。
+//
+// 只查被监控的账号；没监控的账号一次请求都不发。
+func (p *Poller) Poll(ctx context.Context, now time.Time, list []Friend) ([]Event, error) {
+	snapshots, err := p.Query(ctx, list)
+	if err != nil {
+		return nil, err
+	}
+	return p.Observe(now, snapshots), nil
 }
 
 // SetName 记住一个游戏名。

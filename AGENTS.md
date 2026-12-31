@@ -49,6 +49,11 @@ Steam 游戏数据分析与时长跟踪客户端（Go + NSGo，Windows / macOS /
 21. **★ 平台专属的测试不能写死路径**：Windows 下路径匹配不区分大小写，Linux 区分 ——
     写死反斜杠的路径在 Linux 上永远不匹配（CI 踩过）。
     路径一律用 `filepath.Join` 拼。
+22. **★ 后台 goroutine 不能读 Signal / Resource**：NSGo 的响应式图只属于引擎 goroutine，
+    dev 与 test 构建读到会直接 panic。后台要用的东西（设置、API Key、账号、名单、游戏名）
+    一律由引擎线程整理成**快照**（`state.friendConfig`）再交给后台；
+    跨 goroutine 共享的状态一律用互斥量保护（`state.withTracker`）。
+    资源取数跑在后台 goroutine 里，要写 Signal 必须走 `cx.Post`。
 
 ## 验证
 

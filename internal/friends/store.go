@@ -55,23 +55,23 @@ func (s *Store) SaveFriends(list []Friend) error {
 }
 
 // LoadStates 读取状态机快照。
-func (s *Store) LoadStates() (map[string]*friendState, error) {
+func (s *Store) LoadStates() (map[string]*TrackerState, error) {
 	data, err := os.ReadFile(s.statesFile())
 	if err != nil {
 		if os.IsNotExist(err) {
-			return map[string]*friendState{}, nil
+			return map[string]*TrackerState{}, nil
 		}
 		return nil, err
 	}
-	out := map[string]*friendState{}
+	out := map[string]*TrackerState{}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return map[string]*friendState{}, nil
+		return map[string]*TrackerState{}, nil
 	}
 	return out, nil
 }
 
 // SaveStates 保存状态机快照。
-func (s *Store) SaveStates(states map[string]*friendState) error {
+func (s *Store) SaveStates(states map[string]*TrackerState) error {
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func (s *Store) SaveStates(states map[string]*friendState) error {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	ordered := make(map[string]*friendState, len(states))
+	ordered := make(map[string]*TrackerState, len(states))
 	for _, k := range keys {
 		ordered[k] = states[k]
 	}

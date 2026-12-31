@@ -13,8 +13,8 @@ const (
 	DefaultOfflineWindow = 180 * time.Second
 )
 
-// friendState 是一个被监控账号的状态机。
-type friendState struct {
+// TrackerState 是一个被监控账号的状态机。
+type TrackerState struct {
 	// Known 表示已经见过这个账号（第一次见到只建基线，不发事件）。
 	Known bool `json:"known"`
 	// Online 是上一次观测时是否在线。
@@ -69,15 +69,15 @@ type Tracker struct {
 	// OfflineWindow 是下线的确认窗。
 	OfflineWindow time.Duration
 	// states 是每个账号的状态机。
-	states map[string]*friendState
+	states map[string]*TrackerState
 	// names 是 appid → 游戏名（用于结束事件里的名字）。
 	names map[uint32]string
 }
 
 // NewTracker 构造追踪器（states 可以是上一轮留下的）。
-func NewTracker(states map[string]*friendState, names map[uint32]string) *Tracker {
+func NewTracker(states map[string]*TrackerState, names map[uint32]string) *Tracker {
 	if states == nil {
-		states = map[string]*friendState{}
+		states = map[string]*TrackerState{}
 	}
 	if names == nil {
 		names = map[uint32]string{}
@@ -91,8 +91,8 @@ func NewTracker(states map[string]*friendState, names map[uint32]string) *Tracke
 }
 
 // States 返回状态机快照（落盘用）。
-func (t *Tracker) States() map[string]*friendState {
-	out := make(map[string]*friendState, len(t.states))
+func (t *Tracker) States() map[string]*TrackerState {
+	out := make(map[string]*TrackerState, len(t.states))
 	for k, v := range t.states {
 		cp := *v
 		out[k] = &cp
@@ -111,7 +111,7 @@ func (t *Tracker) SetName(appid uint32, name string) {
 func (t *Tracker) Name(appid uint32) string { return t.names[appid] }
 
 // State 返回某账号的状态机（没有就返回 nil）。
-func (t *Tracker) State(steamID string) *friendState { return t.states[steamID] }
+func (t *Tracker) State(steamID string) *TrackerState { return t.states[steamID] }
 
 func (t *Tracker) quitWindow() time.Duration {
 	if t.QuitWindow <= 0 {
@@ -148,7 +148,7 @@ func (t *Tracker) observeOne(now time.Time, snap Snapshot) []Event {
 	var events []Event
 	st, ok := t.states[snap.SteamID64]
 	if !ok {
-		st = &friendState{}
+		st = &TrackerState{}
 		t.states[snap.SteamID64] = st
 	}
 
@@ -271,7 +271,7 @@ func (t *Tracker) observeOne(now time.Time, snap Snapshot) []Event {
 }
 
 // startEvent 造一个「开始游戏」事件。
-func (t *Tracker) startEvent(st *friendState, steamID string, appid uint32, name string, now time.Time) Event {
+func (t *Tracker) startEvent(st *TrackerState, steamID string, appid uint32, name string, now time.Time) Event {
 	if name == "" {
 		name = t.Name(appid)
 	}
@@ -286,7 +286,7 @@ func (t *Tracker) startEvent(st *friendState, steamID string, appid uint32, name
 }
 
 // stopEvent 造一个「结束游戏」事件（带这一局的时长）。
-func (t *Tracker) stopEvent(st *friendState, steamID string, appid uint32, name string, now time.Time) Event {
+func (t *Tracker) stopEvent(st *TrackerState, steamID string, appid uint32, name string, now time.Time) Event {
 	if name == "" {
 		name = t.Name(appid)
 	}

@@ -147,11 +147,20 @@ go tool nsgo build -target windows_x64,macos_arm64,macos_x64,linux_x64,linux_arm
 go tool nsgo check          # 静态检查（vet + catalog）
 go tool nsgo test ./...     # 无头测试（单元 + 界面）
 go run ./cmd/probe          # 本机真实数据探针
+go run ./cmd/probe -cloud   # 再拉一次云端时长并与本机对账
+go run ./cmd/probe -friends # 再拉一次好友状态
 ```
 
+★ 云端与好友查询要 Steam Web API Key：优先读环境变量 `GV_STEAM_API_KEY`，
+再读 `.local/steam_api_key.txt`（该目录已 gitignore）。没有 Key 就跳过云端部分。
+
 测试覆盖：VDF 解析（含 BOM / 转义 / 重复键 / 括号不闭合）、库与时长解析、Steam API 客户端
-（分页、状态码 → 错误码、非法 JSON）、会话状态机与 JSONL 存储、安装目录前缀匹配、
-三源对账与每日聚合，以及 `nsgotest` 驱动的界面测试。
+（路径钉死、分页收敛、100 个一批的批量切分、状态码 → 错误码、非法 JSON）、
+会话状态机（开始 / 结束 / 假退出 / 切游戏 / 下线确认窗）、好友状态机
+（基线不播报、假退出、切游戏立即结算、确认窗）、安装目录前缀匹配、
+免打扰时段（含跨零点）、三源对账与每日聚合，以及 `nsgotest` 驱动的界面测试。
+
+共 **69 项测试**（`nsgo test ./...`，0 失败 0 跳过）。
 
 ## 已知限制
 

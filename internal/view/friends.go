@@ -69,12 +69,20 @@ func friendsBody(cx *core.Scope, st *state.State, limit, eventsLimit *core.Signa
 				msg.Set("已加入监控名单")
 			}),
 			secondaryButton("导入 Steam 好友列表", "friend-import", func() {
-				n, err := st.ImportSteamFriends(context.Background())
-				if err != nil {
-					msg.Set("导入失败：" + err.Error())
-					return
-				}
-				msg.Set(fmt.Sprintf("导入完成：新增 %d 个账号（默认不监控，逐个打开）", n))
+				// ★ 别在界面线程等网络：后台取，结果 cx.Post 回引擎线程。
+				go func() {
+					n, err := st.ImportSteamFriends(context.Background())
+					cx.Post(func() {
+						if cx.Disposed() {
+							return
+						}
+						if err != nil {
+							msg.Set("导入失败：" + err.Error())
+							return
+						}
+						msg.Set(fmt.Sprintf("导入完成：新增 %d 个账号（默认不监控，逐个打开）", n))
+					})
+				}()
 			}),
 		}},
 		core.Show{When: func() bool { return msg.Get() != "" }, Then: func(*core.Scope) core.Node {

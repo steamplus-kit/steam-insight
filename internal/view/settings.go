@@ -227,6 +227,78 @@ func settingsBody(cx *core.Scope, st *state.State) core.Node {
 		),
 	)
 
+	// ── 推送 ──
+	quietStart := core.NewSignal(cx, float64(cfg.QuietStartHour))
+	quietEnd := core.NewSignal(cx, float64(cfg.QuietEndHour))
+	friendPoll := core.NewSignal(cx, float64(cfg.FriendPollSeconds))
+
+	pushCard := core.VStack(cardStyle(),
+		core.HStack(core.Style{Gap: sp2, AlignItems: core.AlignCenter},
+			icon(lucide.Bell, 18, colGold(), ""),
+			txt("消息推送", fsLg, core.FontWeightSemibold, colInk()),
+		),
+		muted("好友动态变化时发系统通知。免打扰时段只跳过通知，动态照常记录。"),
+		core.View{Style: core.Style{Gap: sp2}, Children: []core.Node{
+			pushSwitch("启用系统通知", "settings-push", func() bool { return cfg.PushEnabled }, func(v bool) {
+				next := st.Settings.Get()
+				next.PushEnabled = v
+				_ = st.SaveSettings(next)
+			}),
+			pushSwitch("上线通知", "settings-push-online", func() bool { return cfg.PushOnline }, func(v bool) {
+				next := st.Settings.Get()
+				next.PushOnline = v
+				_ = st.SaveSettings(next)
+			}),
+			pushSwitch("下线通知", "settings-push-offline", func() bool { return cfg.PushOffline }, func(v bool) {
+				next := st.Settings.Get()
+				next.PushOffline = v
+				_ = st.SaveSettings(next)
+			}),
+			pushSwitch("开始/结束游戏通知", "settings-push-game", func() bool { return cfg.PushGame }, func(v bool) {
+				next := st.Settings.Get()
+				next.PushGame = v
+				_ = st.SaveSettings(next)
+			}),
+		}},
+		core.Text{Content: "免打扰起始整点（0..23，-1 = 关闭）", Style: core.Style{FontSize: fsSm, FontWeight: core.FontWeightMedium, Color: colMuted}},
+		ui.NumberInput{
+			Value: quietStart.Get, OnChange: quietStart.Set,
+			Min: -1, Max: 23, Step: 1, Precision: 0,
+			TestID: "settings-quiet-start", Label: "免打扰起始整点",
+			Style: core.Style{Width: core.Pt(160)},
+		},
+		core.Text{Content: "免打扰结束整点（0..23，-1 = 关闭；23 → 8 表示跨零点）", Style: core.Style{FontSize: fsSm, FontWeight: core.FontWeightMedium, Color: colMuted}},
+		ui.NumberInput{
+			Value: quietEnd.Get, OnChange: quietEnd.Set,
+			Min: -1, Max: 23, Step: 1, Precision: 0,
+			TestID: "settings-quiet-end", Label: "免打扰结束整点",
+			Style: core.Style{Width: core.Pt(160)},
+		},
+		core.Text{Content: "好友轮询基础间隔（秒，最小 30）", Style: core.Style{FontSize: fsSm, FontWeight: core.FontWeightMedium, Color: colMuted}},
+		ui.NumberInput{
+			Value: friendPoll.Get, OnChange: friendPoll.Set,
+			Min: 30, Max: 1800, Step: 30, Precision: 0,
+			TestID: "settings-friend-poll", Label: "好友轮询基础间隔（秒）",
+			Style: core.Style{Width: core.Pt(160)},
+		},
+		core.HStack(core.Style{Gap: sp2, AlignItems: core.AlignCenter},
+			secondaryButton("保存推送设置", "settings-save-push", func() {
+				next := st.Settings.Get()
+				next.QuietStartHour = int(quietStart.Get())
+				next.QuietEndHour = int(quietEnd.Get())
+				next.FriendPollSeconds = int(friendPoll.Get())
+				if next.FriendPollSeconds < 30 {
+					next.FriendPollSeconds = 30
+				}
+				if err := st.SaveSettings(next); err != nil {
+					msg.Set("保存失败：" + err.Error())
+					return
+				}
+				msg.Set("已保存推送设置")
+			}),
+		),
+	)
+
 	// ── 外观 ──
 	var themeOptions []core.Node
 	for _, m := range theme.Modes {
@@ -291,7 +363,7 @@ func settingsBody(cx *core.Scope, st *state.State) core.Node {
 		Children: []core.Node{
 			core.VStack(core.Style{Width: core.Pct(100), AlignItems: core.AlignCenter},
 				core.VStack(core.Style{Width: core.Pct(100), MaxWidth: core.Pt(860), Padding: core.All(pagePad(cx)), Gap: sp4},
-					steamCard, cloudCard, trackCard, themeCard, aboutCard,
+					steamCard, cloudCard, trackCard, pushCard, themeCard, aboutCard,
 					core.Show{When: func() bool { return msg.Get() != "" }, Then: func(*core.Scope) core.Node {
 						return core.Text{TestID: "settings-msg", ContentFunc: msg.Get, Style: core.Style{FontSize: fsSm, Color: colMuted}}
 					}},
@@ -299,6 +371,14 @@ func settingsBody(cx *core.Scope, st *state.State) core.Node {
 		},
 	}
 	return body
+}
+
+// pushSwitch 是一个带文字的开关行。
+func pushSwitch(label, testID string, checked func() bool, onChange func(bool)) core.Node {
+	return core.HStack(core.Style{Gap: sp2, AlignItems: core.AlignCenter},
+		ui.Switch{Checked: checked, OnChange: onChange, Label: label, TestID: testID},
+		txt(label, fsSm, core.FontWeightNormal, colMuted),
+	)
 }
 
 // platformText 返回当前系统与形态。

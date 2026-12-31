@@ -96,7 +96,7 @@ func fakeSteamRoot(t *testing.T) string {
 func fixtureOpts() []nsgotest.Option {
 	return []nsgotest.Option{
 		nsgotest.Storage(map[string]string{
-			"settings": `{"version":0,"value":{"steamRoot":"","accountId64":"","theme":"dark","pollSeconds":3600,"minSessionMinutes":1,"useCloud":true}}`,
+			"settings": `{"version":0,"value":{"steamRoot":"","accountId64":"","theme":"dark","pollSeconds":3600,"minSessionMinutes":1,"useCloud":true,"friendMonitor":false,"friendPollSeconds":3600,"pushEnabled":true,"pushOnline":true,"pushOffline":true,"pushGame":true,"quietStartHour":-1,"quietEndHour":-1}}`,
 		}),
 		nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop}),
 		nsgotest.Size(1280, 860),
@@ -186,6 +186,33 @@ func TestSessionsPageEmptyWithoutSessions(t *testing.T) {
 	app.Press("id:tab-sessions")
 	app.WaitFor("id:page-sessions", 5*time.Second)
 	app.WaitFor("text:还没有会话记录", 10*time.Second)
+}
+
+// TestFriendsPageShowsControls 好友页要能看到监控开关与添加入口。
+func TestFriendsPageShowsControls(t *testing.T) {
+	dir := fakeSteamRoot(t)
+	t.Setenv("STEAM_ROOT", dir)
+
+	app := nsgotest.Start(t, Root, fixtureOpts()...)
+	app.Press("id:tab-friends")
+	app.WaitFor("id:page-friends", 5*time.Second)
+	app.WaitFor("id:friend-add-id", 10*time.Second)
+	app.WaitFor("id:friends-monitor-switch", 5*time.Second)
+	if dump := app.Dump(); !strings.Contains(dump, "还没有监控的好友") {
+		t.Fatalf("好友页没有空态提示：%s", dump)
+	}
+}
+
+// TestSettingsPageShowsPushControls 设置页要有推送开关。
+func TestSettingsPageShowsPushControls(t *testing.T) {
+	dir := fakeSteamRoot(t)
+	t.Setenv("STEAM_ROOT", dir)
+
+	app := nsgotest.Start(t, Root, fixtureOpts()...)
+	app.Press("id:tab-settings")
+	app.WaitFor("id:page-settings", 5*time.Second)
+	app.WaitFor("id:settings-push", 10*time.Second)
+	app.WaitFor("id:settings-push-game", 5*time.Second)
 }
 
 // TestSettingsPageShowsSteamRoot 设置页要显示探测到的 Steam 根。

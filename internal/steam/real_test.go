@@ -8,7 +8,8 @@ import (
 // TestRealSteamLibrary 读这台机器真实的 Steam 数据。
 //
 // ★ 本机没装 Steam 时**显式跳过**（不是「通过」）：输出里会写明跳过了什么。
-//   装了 Steam 的机器上，这条断言解析口径是否与真机数据一致。
+//
+//	装了 Steam 的机器上，这条断言解析口径是否与真机数据一致。
 func TestRealSteamLibrary(t *testing.T) {
 	root, err := DetectRoot()
 	if err != nil {

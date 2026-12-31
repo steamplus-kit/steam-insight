@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 
 	"github.com/steamplus-kit/steam-insight/internal/analytics"
+	"github.com/steamplus-kit/steam-insight/internal/friends"
 	"github.com/steamplus-kit/steam-insight/internal/session"
 	"github.com/steamplus-kit/steam-insight/internal/steam"
 	"github.com/steamplus-kit/steam-insight/internal/steamapi"
@@ -31,13 +32,44 @@ type Settings struct {
 	PollSeconds int `json:"pollSeconds"`
 	// MinSessionMinutes 是要记录的最短会话（分钟）。
 	MinSessionMinutes int `json:"minSessionMinutes"`
-	// UseCloud 是��否调用 Steam Web API 取云端时长。
+	// UseCloud 是是否调用 Steam Web API 取云端时长。
 	UseCloud bool `json:"useCloud"`
+
+	// ── 好友监控 ──
+	// FriendMonitor 是是否监控好友动态。
+	FriendMonitor bool `json:"friendMonitor"`
+	// FriendPollSeconds 是好友轮询的基础间隔（秒）。
+	FriendPollSeconds int `json:"friendPollSeconds"`
+	// PushEnabled 是是否推送系统通知（总开关）。
+	PushEnabled bool `json:"pushEnabled"`
+	// PushOnline 是是否推送上线动态。
+	PushOnline bool `json:"pushOnline"`
+	// PushOffline 是是否推送下线动态。
+	PushOffline bool `json:"pushOffline"`
+	// PushGame 是是否推送开始/结束游戏动态。
+	PushGame bool `json:"pushGame"`
+	// QuietStartHour 是免打扰起始整点（0..23）。
+	QuietStartHour int `json:"quietStartHour"`
+	// QuietEndHour 是免打扰结束整点（0..23）；与起始相同 = 关闭。
+	QuietEndHour int `json:"quietEndHour"`
 }
 
 // DefaultSettings 返回默认设置。
 func DefaultSettings() Settings {
-	return Settings{Theme: "dark", PollSeconds: 5, MinSessionMinutes: 1, UseCloud: true}
+	return Settings{
+		Theme:             "dark",
+		PollSeconds:       5,
+		MinSessionMinutes: 1,
+		UseCloud:          true,
+		FriendMonitor:     false,
+		FriendPollSeconds: 60,
+		PushEnabled:       true,
+		PushOnline:        true,
+		PushOffline:       true,
+		PushGame:          true,
+		QuietStartHour:    -1,
+		QuietEndHour:      -1,
+	}
 }
 
 // SecretAPIKey 是 API Key 在系统钥匙串里的账号名。
@@ -76,11 +108,23 @@ type State struct {
 	Cloud *core.Resource[[]steamapi.OwnedGame]
 	// Sessions 是本机会话日志。
 	Sessions *core.Resource[[]session.Session]
+	// FriendList 是被监控的账号名单。
+	FriendList *core.Resource[[]friends.Friend]
+	// FriendState 是每个账号的当前状态。
+	FriendState *core.Resource[[]friends.Snapshot]
+	// FriendEvents 是好友动态流水。
+	FriendEvents *core.Resource[[]friends.Event]
+	// FriendTick 在好友状态变化时递增。
+	FriendTick *core.Signal[uint64]
 
 	// store 是会话日志的落盘位置。
 	store *session.Store
+	// friendStore 是好友监控数据的落盘位置。
+	friendStore *friends.Store
 	// tracker 把「现在在跑什么」变成会话。
 	tracker *session.Tracker
+	// friendTracker 把好友状态变成动态。
+	friendTracker *friends.Tracker
 
 	// mu 保护跨 goroutine 读写的快照（进程扫描与 API 回退在后台 goroutine 里跑）。
 	mu sync.Mutex
@@ -90,6 +134,10 @@ type State struct {
 	current map[uint32]string
 	// pollConfig 是后台 goroutine 需要的配置快照。
 	pollConfig pollConfig
+	// nextPoll 是每个好友下次该查的时刻（后台 goroutine 用）。
+	nextPoll map[string]time.Time
+	// friendCancel 停掉好友监控循环用。
+	friendCancel context.CancelFunc
 }
 
 // pollConfig 是后台轮询需要的配置快照。
@@ -108,6 +156,7 @@ func New(cx *core.Scope) *State {
 	}
 	s.RefreshTick = core.NewSignal(cx, uint64(0))
 	s.CurrentTick = core.NewSignal(cx, uint64(0))
+	s.FriendTick = core.NewSignal(cx, uint64(0))
 
 	// 钥匙串读取是异步的（要等系统），放后台。
 	if v, ok, err := cx.Secrets().Get(SecretAPIKey); err == nil && ok {
@@ -117,6 +166,11 @@ func New(cx *core.Scope) *State {
 	s.store = session.NewStore(cx.DataDir())
 	open, _ := s.store.LoadOpen()
 	s.tracker = session.NewTracker(open, session.SourceProcess)
+
+	s.friendStore = friends.NewStore(cx.DataDir())
+	fstates, _ := s.friendStore.LoadStates()
+	s.friendTracker = friends.NewTracker(fstates, nil)
+	s.nextPoll = map[string]time.Time{}
 
 	s.Root = core.NewResource(cx,
 		func() (string, bool) { return strings.TrimSpace(s.Settings.Get().SteamRoot), true },
@@ -180,7 +234,29 @@ func New(cx *core.Scope) *State {
 			return s.currentGames(), nil
 		})
 
+	s.initFriends(cx)
+
 	return s
+}
+
+// apiClient 造一个带 API Key 的 Steam Web API 客户端。
+func (s *State) apiClient(key string) *steamapi.Client {
+	return steamapi.New(strings.TrimSpace(key))
+}
+
+// nextPollAt 返回某个好友下次该查的时刻。
+func (s *State) nextPollAt(steamID string) (time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.nextPoll[steamID]
+	return t, ok
+}
+
+// setNextPollAt 安排某个好友下次查询的时刻。
+func (s *State) setNextPollAt(steamID string, at time.Time) {
+	s.mu.Lock()
+	s.nextPoll[steamID] = at
+	s.mu.Unlock()
 }
 
 // currentGames 返回当前正在运行的游戏（副本）。
@@ -274,6 +350,8 @@ func (s *State) RefreshAll() {
 	s.Library.Refetch()
 	s.Cloud.Refetch()
 	s.Sessions.Refetch()
+	s.FriendList.Refetch()
+	s.FriendEvents.Refetch()
 }
 
 // DeleteSession 删除第 i 条会话（按当前列表顺序，新的在前）。
@@ -403,7 +481,7 @@ func (s *State) apiRunning(ctx context.Context) map[uint32]string {
 	if cfg.apiKey == "" || cfg.steamID == "" {
 		return map[uint32]string{}
 	}
-	players, err := steamapi.New(cfg.apiKey).PlayerSummaries(ctx, cfg.steamID)
+	players, err := steamapi.New(cfg.apiKey).PlayerSummaries(ctx, []string{cfg.steamID})
 	if err != nil {
 		return map[uint32]string{}
 	}

@@ -21,6 +21,22 @@ Steam 游戏数据分析与时长跟踪客户端（Go + NSGo，Windows / macOS /
 11. **平台差异用 build tag 隔离**：`//go:build windows` / `darwin && !ios` / `linux && !android`。
     进程枚举三平台各一份实现，公共逻辑放 `scanner.go` 的纯函数里（可离线测）。
 12. **禁止自己造图表组件**：NSGo 没有内置图表，用 `core.View` 手绘（见 `internal/view/charts.go`）。
+13. **★ Steam 接口路径会变，老路径直接 404**（不是 400，也不是空响应）。
+    现行路径写在 `internal/steamapi/client.go` 的路径常量里，
+    ★ **`client_test.go` 必须把请求路径钉死** —— 假服务器对任何路径都回 200，
+    路径写错只有真机才炸（2026-12-31 实测踩过：`GetOwnedGames` 与
+    `GetPlayerSummaries` 都搬了命名空间）。
+14. **★ `IPlayerService/GetOwnedGames` 忽略 `count` / `start`** —— 一次返回全部游戏。
+    照老接口那样翻页会**无限翻页**。客户端按 `game_count` 收敛，并且必须带
+    `include_appinfo=1`（不带它接口不给游戏名）。
+15. **好友监控是一台状态机**（`internal/friends/tracker.go`）：
+    一局游戏只有一个所有者（切走立即结算）；同一游戏 180 秒确认窗内的「假退出」
+    不推结束事件；下线也要过确认窗；**第一次见到只建基线不发事件**
+    （重启后不重复播报陈旧变化）。改这几条要同步改 `friends_test.go`。
+16. **批量查询上限 100 个 SteamID**：一次请求查一批，别一个一个查（那是撞限流最快的方式）。
+17. **轮询间隔自适应**：按每个账号的状态算间隔，**不是**所有人一起按固定间隔打接口。
+18. **免打扰时段只跳过通知**，动态照常记录（不丢数据）；跨零点（如 23 → 8）要正确处理。
+19. **通知用 NSGo 的 `cx.ShowNotification`**（原生通知），不要自己弹窗。
 
 ## 验证
 

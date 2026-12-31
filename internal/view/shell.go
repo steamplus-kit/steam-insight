@@ -45,6 +45,10 @@ func Shell(cx *core.Scope, st *state.State) core.Node {
 			Content: func(cx *core.Scope) core.Node { return stack(cx, st, "sessions") },
 		},
 		{
+			Text: "好友", Icon: lucide.Users, TestID: "tab-friends", SectionTestID: "section-friends",
+			Content: func(cx *core.Scope) core.Node { return stack(cx, st, "friends") },
+		},
+		{
 			Text: "设置", Icon: lucide.Settings, TestID: "tab-settings", SectionTestID: "section-settings",
 			Content: func(cx *core.Scope) core.Node { return stack(cx, st, "settings") },
 		},
@@ -107,6 +111,8 @@ func stack(cx *core.Scope, st *state.State, root string) core.Node {
 			return libraryPage(cx, st, nav)
 		case "sessions":
 			return sessionsPage(cx, st)
+		case "friends":
+			return friendsPage(cx, st)
 		case "settings":
 			return settingsPage(cx, st)
 		case "game":

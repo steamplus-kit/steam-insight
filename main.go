@@ -41,5 +41,8 @@ func Root(cx *core.Scope) core.Node {
 	// 会话追踪：后台 goroutine 扫描本机进程，结果经 cx.Post 回到引擎线程。
 	st.StartPoller(cx.Context(), cx)
 
+	// 好友监控：后台 goroutine 轮询 Steam Web API 的好友状态，产出动态并推送。
+	st.StartFriendPoller(cx.Context(), cx)
+
 	return view.Shell(cx, st)
 }

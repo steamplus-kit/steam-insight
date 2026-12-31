@@ -1,0 +1,19 @@
+name: steam-insight
+id: dev.nsgo.steaminsight
+version: 0.1.0
+
+icon:
+  svg: assets/icon.svg
+
+appearance: dark
+single_instance: strict
+
+build:
+  output: dist
+  # 桌面三平台：Windows / macOS（双架构）/ Linux（双架构）。
+  # macOS 需要 macOS/Xcode 才能出包，Linux 需要对应平台的构建机。
+  targets: [windows_x64, macos_arm64, macos_x64, linux_x64, linux_arm64]
+  installers: true
+
+dev:
+  target: native

@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: nsgo check + headless tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: go.sum
+      # nsgo-dev/setup-nsgo：按 go.mod 固定版本安装 nsgo CLI 并缓存
+      - uses: nsgo-dev/setup-nsgo@v1
+        with:
+          version: go.mod
+          working-directory: .
+      - name: 拉取依赖
+        run: go mod download
+      - name: 静态检查（vet + catalog）
+        run: nsgo check
+      - name: 无头测试（解析 + 云端 API + 会话 + 界面）
+        run: nsgo test ./...
+
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: go.sum
+      - uses: nsgo-dev/setup-nsgo@v1
+        with:
+          version: go.mod
+          working-directory: .
+          fetch: windows
+      - name: 构建 Windows 安装包
+        run: nsgo build -target windows_x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: steam-insight-windows-x64
+          path: dist/releases/**
+
+  build-macos:
+    name: Build macOS (arm64 + x64)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: go.sum
+      - uses: nsgo-dev/setup-nsgo@v1
+        with:
+          version: go.mod
+          working-directory: .
+          fetch: macos
+      - name: 构建 macOS（arm64 + x64）
+        run: nsgo build -target macos_arm64,macos_x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: steam-insight-macos
+          path: dist/releases/**
+
+  build-linux:
+    name: Build Linux (x64 + arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: go.sum
+      - uses: nsgo-dev/setup-nsgo@v1
+        with:
+          version: go.mod
+          working-directory: .
+          fetch: linux
+      - name: 构建 Linux（x64 + arm64）
+        run: nsgo build -target linux_x64,linux_arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: steam-insight-linux
+          path: dist/releases/**

@@ -1,0 +1,10 @@
+# NSGo 构建与开发产物
+.nsgo/
+dist/
+
+# Go 本地临时文件
+*.test
+*.exe
+
+# 本机私密的 Steam Web API Key（只用于真机验证，绝不入库）
+.local/

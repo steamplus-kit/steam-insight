@@ -12,4 +12,5 @@ dist/
 # Web 端（Node）
 web/node_modules/
 web/data/
+web/data-token-test*/
 web/dist/

@@ -33,6 +33,8 @@ const MIME: Record<string, string> = {
 export interface StartedServer {
   port: number;
   url: string;
+  /** 访问令牌（没启用时为空串）。 */
+  token: string;
   close: () => Promise<void>;
 }
 
@@ -203,6 +205,7 @@ export async function startServer(cfg?: ServerConfig): Promise<StartedServer> {
   return {
     port,
     url: `http://${shown}:${port}${merged.token ? `?token=${merged.token}` : ''}`,
+    token: merged.token,
     close: async () => {
       engine.stop();
       for (const c of clients) {
@@ -251,16 +254,15 @@ function readCookie(req: IncomingMessage, name: string): string | undefined {
 // 直接运行时：起服务。
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
   const started = await startServer();
-  const cfg = loadConfig();
   console.log('');
   console.log('  ╭──────────────────────────────────────────────╮');
   console.log('  │  Steam Insight · Web                          │');
   console.log('  ╰──────────────────────────────────────────────╯');
-  console.log(`  本机访问：  ${started.url}`);
-  if (cfg.token && !cfg.loopbackOnly) {
-    console.log(`  远程访问：  http://<你的IP>:${started.port}/?token=${cfg.token}`);
+  console.log(`  本机访问：  http://127.0.0.1:${started.port}${started.token ? `?token=${started.token}` : ''}`);
+  if (started.token) {
+    console.log(`  远程访问：  http://<你的IP>:${started.port}/?token=${started.token}`);
     console.log('  ★ 已启用令牌 —— 没带 token 的请求会被拒绝。');
   }
-  console.log(`  数据目录：  ${cfg.dataDir}`);
+  console.log(`  数据目录：  ${loadConfig().dataDir}`);
   console.log('');
 }

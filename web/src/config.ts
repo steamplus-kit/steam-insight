@@ -6,7 +6,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Store } from './store.ts';
@@ -67,6 +67,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, dataDir?: strin
   }
   if (token && !existsSync(tokenFile)) {
     try {
+      // ★ 数据目录可能还不存在 —— 不建目录就写不进去，
+      //   令牌就留不下来（重启后会变一个，旧的链接全废）。
+      mkdirSync(dir, { recursive: true });
       writeFileSync(tokenFile, token, { mode: 0o600 });
     } catch {
       /* 存不下就只在本次运行有效 */

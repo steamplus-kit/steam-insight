@@ -3,8 +3,12 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -113,6 +117,8 @@ jobs:
         with:
           name: steam-insight-windows-x64
           path: dist/releases/**
+          if-no-files-found: error
+          retention-days: 14
 
   build-macos:
     name: Build macOS (arm64 + x64)
@@ -134,6 +140,8 @@ jobs:
         with:
           name: steam-insight-macos
           path: dist/releases/**
+          if-no-files-found: error
+          retention-days: 14
 
   build-linux:
     name: Build Linux (x64 + arm64)
@@ -155,3 +163,75 @@ jobs:
         with:
           name: steam-insight-linux
           path: dist/releases/**
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, web, docker, cross-compile, build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: steam-insight-windows-x64
+          path: artifacts/steam-insight-windows-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: steam-insight-macos
+          path: artifacts/steam-insight-macos
+      - uses: actions/download-artifact@v4
+        with:
+          name: steam-insight-linux
+          path: artifacts/steam-insight-linux
+
+      # NSGo 各平台包会带同名 install.sh / install.ps1：内容相同则去重，不同则报错，避免静默覆盖
+      - name: 汇总产物并生成 SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          while IFS= read -r -d '' f; do
+            base="$(basename "$f")"
+            dest="release-assets/$base"
+            if [ -e "$dest" ]; then
+              if cmp -s "$f" "$dest"; then
+                echo "跳过内容相同的重复文件: $base"
+                continue
+              fi
+              echo "::error::产物重名但内容不同: $f 与 $dest" >&2
+              exit 1
+            fi
+            cp "$f" "$dest"
+          done < <(find artifacts -type f -print0 | sort -z)
+
+          installer_count="$(find release-assets -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.apk' -o -name '*.msi' \) | wc -l)"
+          if [ "$installer_count" -eq 0 ]; then
+            echo "::error::下载产物中未找到安装包" >&2
+            exit 1
+          fi
+          (
+            cd release-assets
+            for f in *; do
+              case "$f" in
+                SHA256SUMS.txt|*.sha256) continue ;;
+              esac
+              [ -f "$f" ] && sha256sum "$f"
+            done > SHA256SUMS.txt
+          )
+          ls -lh release-assets
+
+      - name: 创建 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" release-assets/* \
+            --repo "${{ github.repository }}" \
+            --title "$TAG" \
+            --generate-notes \
+            --verify-tag
